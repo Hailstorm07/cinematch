@@ -1,17 +1,11 @@
 const express = require('express');
 const cors = require('cors');
 const sqlite3 = require('sqlite3').verbose();
-const OpenAI = require('openai');
 const axios = require('axios');
 require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-
-// Initialize OpenAI
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
 
 // Middleware
 app.use(cors({
@@ -19,7 +13,8 @@ app.use(cors({
     'http://localhost:3000',
     'https://localhost:3000',
     /\.netlify\.app$/,
-    /\.railway\.app$/
+    /\.railway\.app$/,
+    /\.vercel\.app$/
   ],
   credentials: true
 }));
