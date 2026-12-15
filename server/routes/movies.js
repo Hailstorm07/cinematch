@@ -39,7 +39,7 @@ function titleOnly(title) {
   return { id: title, title, overview: '', release_date: '', poster_path: null, imdb_id: null };
 }
 
-// When OMDb is unavailable (no key, invalid key, outage), search the
+// When TMDB is unavailable (no key, invalid key, outage), search the
 // curated catalogue so the demo still returns sensible results.
 function fallbackSearch(query = '') {
   const q = query.trim().toLowerCase();
@@ -48,79 +48,53 @@ function fallbackSearch(query = '') {
   return all.filter(t => t.toLowerCase().includes(q)).map(titleOnly);
 }
 
-// Search movies using OMDb API (IMDb data)
+// Movie data comes from TMDB (The Movie Database), free for
+// non-commercial use with attribution. Accepts either a v3 API key
+// (TMDB_API_KEY) or a read access token (TMDB_ACCESS_TOKEN).
+const TMDB_BASE = 'https://api.themoviedb.org/3';
+const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
+
+function tmdbConfigured() {
+  return Boolean(process.env.TMDB_API_KEY || process.env.TMDB_ACCESS_TOKEN);
+}
+
+async function tmdbGet(path, params = {}) {
+  const headers = {};
+  const query = { ...params };
+  if (process.env.TMDB_ACCESS_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.TMDB_ACCESS_TOKEN}`;
+  } else {
+    query.api_key = process.env.TMDB_API_KEY;
+  }
+  const response = await axios.get(`${TMDB_BASE}${path}`, { timeout: 5000, params: query, headers });
+  return response.data;
+}
+
+function tmdbMovie(movie) {
+  return {
+    id: movie.id,
+    title: movie.title,
+    overview: movie.overview || '',
+    release_date: movie.release_date || '',
+    year: movie.release_date ? movie.release_date.slice(0, 4) : '',
+    poster_path: movie.poster_path ? `${TMDB_IMAGE_BASE}${movie.poster_path}` : null,
+    imdb_rating: movie.vote_average ? Number(movie.vote_average).toFixed(1) : null,
+    imdb_id: movie.imdb_id || null
+  };
+}
+
+// Search movies using TMDB
 router.get('/search', async (req, res) => {
+  const { query } = req.query;
+  if (!tmdbConfigured()) {
+    return res.json({ results: fallbackSearch(query) });
+  }
   try {
-    const { query } = req.query;
-    const response = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
-      params: {
-        apikey: process.env.OMDB_API_KEY,
-        s: query,
-        type: 'movie'
-      }
-    });
-    
-    if (response.data.Response === 'True') {
-      // Transform OMDb format to match our frontend expectations
-      const movies = response.data.Search.map(movie => ({
-        id: movie.imdbID,
-        title: movie.Title,
-        release_date: movie.Year,
-        poster_path: movie.Poster !== 'N/A' ? movie.Poster : null,
-        overview: '', // OMDb search doesn't include plot
-        imdb_id: movie.imdbID
-      }));
-      
-      res.json({ results: movies });
-    } else if (response.data.Error && response.data.Error.includes('Invalid API key')) {
-      res.json({ results: fallbackSearch(query) });
-    } else {
-      res.json({ results: [] });
-    }
+    const data = await tmdbGet('/search/movie', { query, include_adult: false });
+    res.json({ results: (data.results || []).map(tmdbMovie) });
   } catch (error) {
     console.error('Movie search error:', error.message);
-    res.json({ results: fallbackSearch(req.query.query) });
-  }
-});
-
-// Get movie details by IMDb ID
-router.get('/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const response = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
-      params: {
-        apikey: process.env.OMDB_API_KEY,
-        i: id,
-        plot: 'full'
-      }
-    });
-    
-    if (response.data.Response === 'True') {
-      // Transform OMDb format to match our frontend expectations
-      const movie = {
-        id: response.data.imdbID,
-        title: response.data.Title,
-        overview: response.data.Plot,
-        release_date: response.data.Released,
-        poster_path: response.data.Poster !== 'N/A' ? response.data.Poster : null,
-        runtime: response.data.Runtime,
-        genre: response.data.Genre,
-        director: response.data.Director,
-        actors: response.data.Actors,
-        imdb_rating: response.data.imdbRating,
-        imdb_votes: response.data.imdbVotes,
-        year: response.data.Year,
-        rated: response.data.Rated,
-        imdb_id: response.data.imdbID
-      };
-      
-      res.json(movie);
-    } else {
-      res.status(404).json({ error: 'Movie not found' });
-    }
-  } catch (error) {
-    console.error('Movie details error:', error);
-    res.status(500).json({ error: 'Failed to get movie details' });
+    res.json({ results: fallbackSearch(query) });
   }
 });
 
@@ -128,11 +102,11 @@ router.get('/:id', async (req, res) => {
 router.post('/recommendations', async (req, res) => {
   try {
     const { preferences, watchedMovies = [] } = req.body;
-    
+
     const prompt = `Based on these preferences: ${preferences}
     And considering these watched movies: ${watchedMovies.join(', ')}
-    
-    Recommend 10 movies that would be perfect for this user. 
+
+    Recommend 10 movies that would be perfect for this user.
     Return only a JSON array with movie titles, no additional text.
     Format: ["Movie Title 1", "Movie Title 2", ...]`;
 
@@ -140,54 +114,60 @@ router.post('/recommendations', async (req, res) => {
     if (!openai) {
       recommendations = fallbackTitles(preferences);
     } else {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-3.5-turbo",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.7,
-    });
-
-    recommendations = JSON.parse(completion.choices[0].message.content);
+      const completion = await openai.chat.completions.create({
+        model: "gpt-3.5-turbo",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.7,
+      });
+      recommendations = JSON.parse(completion.choices[0].message.content);
     }
-    
-    // Get movie details for each recommendation using OMDb
+
+    // Enrich each title with TMDB details (poster, overview, rating).
+    // Any failure falls back to a title-only card so the demo never breaks.
     const movieDetails = await Promise.all(
       recommendations.map(async (title) => {
-        if (!process.env.OMDB_API_KEY) {
-          return titleOnly(title);
-        }
+        if (!tmdbConfigured()) return titleOnly(title);
         try {
-          const searchResponse = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
-            params: {
-              apikey: process.env.OMDB_API_KEY,
-              t: title,
-              type: 'movie',
-              plot: 'short'
-            }
-          });
-          
-          if (searchResponse.data.Response === 'True') {
-            return {
-              id: searchResponse.data.imdbID,
-              title: searchResponse.data.Title,
-              overview: searchResponse.data.Plot,
-              release_date: searchResponse.data.Year,
-              poster_path: searchResponse.data.Poster !== 'N/A' ? searchResponse.data.Poster : null,
-              imdb_rating: searchResponse.data.imdbRating,
-              imdb_id: searchResponse.data.imdbID
-            };
-          }
-          return titleOnly(title);
+          const data = await tmdbGet('/search/movie', { query: title, include_adult: false });
+          const first = (data.results || [])[0];
+          return first ? tmdbMovie(first) : titleOnly(title);
         } catch (error) {
           console.error(`Error fetching details for ${title}:`, error.message);
           return titleOnly(title);
         }
       })
     );
-    
+
     res.json(movieDetails.filter(movie => movie !== null));
   } catch (error) {
     console.error('AI recommendation error:', error);
     res.status(500).json({ error: 'Failed to get recommendations' });
+  }
+});
+
+// Get movie details by TMDB ID (registered after /search and
+// /recommendations so those literal routes win over /:id)
+router.get('/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!tmdbConfigured() || !/^\d+$/.test(id)) {
+    return res.status(404).json({ error: 'Movie not found' });
+  }
+  try {
+    const data = await tmdbGet(`/movie/${id}`, { append_to_response: 'credits' });
+    const director = (data.credits?.crew || []).find(c => c.job === 'Director');
+    const actors = (data.credits?.cast || []).slice(0, 5).map(c => c.name).join(', ');
+    res.json({
+      ...tmdbMovie(data),
+      runtime: data.runtime ? `${data.runtime} min` : null,
+      genre: (data.genres || []).map(g => g.name).join(', '),
+      director: director ? director.name : null,
+      actors,
+      imdb_votes: data.vote_count || null,
+      rated: null
+    });
+  } catch (error) {
+    console.error('Movie details error:', error.message);
+    res.status(404).json({ error: 'Movie not found' });
   }
 });
 
