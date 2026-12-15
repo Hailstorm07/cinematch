@@ -17,7 +17,7 @@ A smart movie recommendation system that uses AI to suggest personalized movies 
 - Backend: Node.js with Express
 - Database: SQLite (for simplicity)
 - AI: OpenAI API for recommendations
-- Movie Data: OMDb API (IMDb database)
+- Movie Data: TMDB API (The Movie Database)
 
 ## Getting Started
 
