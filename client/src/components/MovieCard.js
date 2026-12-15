@@ -74,7 +74,7 @@ const MovieCard = ({ movie, showActions = false, onWatchlistUpdate }) => {
           )}
           {movie.imdb_rating && movie.imdb_rating !== 'N/A' && (
             <p className="movie-imdb-rating" style={{ color: '#ffd700', fontSize: '0.9rem' }}>
-              ⭐ IMDb: {movie.imdb_rating}/10
+              ⭐ TMDB: {movie.imdb_rating}/10
             </p>
           )}
           

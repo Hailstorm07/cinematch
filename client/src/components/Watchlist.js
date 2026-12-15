@@ -127,7 +127,7 @@ const WatchlistItem = ({ movie, onToggleWatched, onRemove }) => {
         )}
         {movie.imdb_rating && movie.imdb_rating !== 'N/A' && (
           <p style={{ color: '#ffd700', fontSize: '0.9rem' }}>
-            ⭐ IMDb: {movie.imdb_rating}/10
+            ⭐ TMDB: {movie.imdb_rating}/10
           </p>
         )}
         <p style={{ color: '#888', fontSize: '0.9rem' }}>
