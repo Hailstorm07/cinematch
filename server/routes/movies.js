@@ -35,11 +35,24 @@ function fallbackTitles(preferences = '') {
   return FALLBACK_RECOMMENDATIONS.default;
 }
 
+function titleOnly(title) {
+  return { id: title, title, overview: '', release_date: '', poster_path: null, imdb_id: null };
+}
+
+// When OMDb is unavailable (no key, invalid key, outage), search the
+// curated catalogue so the demo still returns sensible results.
+function fallbackSearch(query = '') {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const all = [...new Set(Object.values(FALLBACK_RECOMMENDATIONS).flat())];
+  return all.filter(t => t.toLowerCase().includes(q)).map(titleOnly);
+}
+
 // Search movies using OMDb API (IMDb data)
 router.get('/search', async (req, res) => {
   try {
     const { query } = req.query;
-    const response = await axios.get(`http://www.omdbapi.com/`, {
+    const response = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
       params: {
         apikey: process.env.OMDB_API_KEY,
         s: query,
@@ -59,12 +72,14 @@ router.get('/search', async (req, res) => {
       }));
       
       res.json({ results: movies });
+    } else if (response.data.Error && response.data.Error.includes('Invalid API key')) {
+      res.json({ results: fallbackSearch(query) });
     } else {
       res.json({ results: [] });
     }
   } catch (error) {
-    console.error('Movie search error:', error);
-    res.status(500).json({ error: 'Failed to search movies' });
+    console.error('Movie search error:', error.message);
+    res.json({ results: fallbackSearch(req.query.query) });
   }
 });
 
@@ -72,7 +87,7 @@ router.get('/search', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const response = await axios.get(`http://www.omdbapi.com/`, {
+    const response = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
       params: {
         apikey: process.env.OMDB_API_KEY,
         i: id,
@@ -138,10 +153,10 @@ router.post('/recommendations', async (req, res) => {
     const movieDetails = await Promise.all(
       recommendations.map(async (title) => {
         if (!process.env.OMDB_API_KEY) {
-          return { id: title, title, overview: '', release_date: '', poster_path: null, imdb_id: null };
+          return titleOnly(title);
         }
         try {
-          const searchResponse = await axios.get(`http://www.omdbapi.com/`, {
+          const searchResponse = await axios.get(`https://www.omdbapi.com/`, { timeout: 5000,
             params: {
               apikey: process.env.OMDB_API_KEY,
               t: title,
@@ -161,10 +176,10 @@ router.post('/recommendations', async (req, res) => {
               imdb_id: searchResponse.data.imdbID
             };
           }
-          return null;
+          return titleOnly(title);
         } catch (error) {
-          console.error(`Error fetching details for ${title}:`, error);
-          return null;
+          console.error(`Error fetching details for ${title}:`, error.message);
+          return titleOnly(title);
         }
       })
     );
