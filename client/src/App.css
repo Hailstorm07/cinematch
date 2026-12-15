@@ -117,3 +117,10 @@
 .review-textarea::placeholder {
   color: #888;
 }
+.app-footer {
+  text-align: center;
+  padding: 1.5rem 1rem 2rem;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+.app-footer a { color: inherit; }
